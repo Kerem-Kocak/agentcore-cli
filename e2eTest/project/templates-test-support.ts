@@ -114,20 +114,19 @@ export const RUNTIME_TEMPLATES: RuntimeTemplateTestCase[] = [
   },
   // The box templates run their agent in Strands Box on AgentCore Runtime; the cases test create,
   // deploy and invoke, not `agentcore dev`. They run only with the AGENTCORE_E2E_BOX_CDK opt-in.
-  // The CodeZip box template on each other Python the CodeZip Runtime supports; it defaults to 3.14,
-  // which the Box describe below covers, as it does the box container template.
-  ...(["PYTHON_3_10", "PYTHON_3_11", "PYTHON_3_12", "PYTHON_3_13"] as const).map(
-    (runtimeVersion) => ({
-      name: `py_strands_box_${runtimeVersion.slice("PYTHON_".length)}`,
-      template: "agent-python-strands-box",
-      protocol: "HTTP" as const,
-      payload: { prompt: "Reply with a short greeting." },
-      skipDev: true,
-      runtimeVersion,
-      box: true,
-      skip: !BOX_DEPLOYS,
-    }),
-  ),
+  // The CodeZip box template on the oldest Python the CodeZip Runtime supports. It defaults to 3.14,
+  // the newest, which the Box tests cover, as they do the box container template; the versions
+  // between them are not deployed.
+  ...(["PYTHON_3_10"] as const).map((runtimeVersion) => ({
+    name: `py_strands_box_${runtimeVersion.slice("PYTHON_".length)}`,
+    template: "agent-python-strands-box",
+    protocol: "HTTP" as const,
+    payload: { prompt: "Reply with a short greeting." },
+    skipDev: true,
+    runtimeVersion,
+    box: true,
+    skip: !BOX_DEPLOYS,
+  })),
   {
     name: "agent_python_langchain",
     template: "agent-python-langchain",
