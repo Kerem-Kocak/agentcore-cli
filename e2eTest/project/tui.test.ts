@@ -138,7 +138,7 @@ const INVALID_KEY =
 const DEPLOY_PROVIDERS = [
   { provider: "Anthropic" },
   { provider: "OpenAI" },
-  { provider: "OpenAICompatible", apiBase: "https://api.openai.com/v1" },
+  { provider: "OpenAICompatible", apiBase: "https://api.openai.com/v1", modelId: "gpt-4o-mini" },
   { provider: "Gemini" },
   { provider: "LiteLLM" },
 ] as const;
@@ -165,22 +165,34 @@ async function devInvokeOutput(cli: CliRunner, projectDir: string): Promise<stri
         if (Date.now() > deadline) throw new Error(`agentcore dev did not start.\n${output}`);
         await new Promise((resolve) => setTimeout(resolve, 1000));
       }
-      const invoked = await cli.run(
-        [
-          "invoke",
-          "--runtime",
-          CREATED_RUNTIME_NAME,
-          "--local",
-          "--port",
-          String(agentPort),
-          "--session-id",
-          getSessionId("tui-dev"),
-          "--payload",
-          JSON.stringify({ prompt: "Reply with a short greeting." }),
-          "--json",
-        ],
-        projectDir,
-      );
+      // Dev reports the agent once box's ingress listens, which can be before the agent's own
+      // server answers behind it, so the invoke retries while the server cannot be reached.
+      const invokeLocal = () =>
+        cli.run(
+          [
+            "invoke",
+            "--runtime",
+            CREATED_RUNTIME_NAME,
+            "--local",
+            "--port",
+            String(agentPort),
+            "--session-id",
+            getSessionId("tui-dev"),
+            "--payload",
+            JSON.stringify({ prompt: "Reply with a short greeting." }),
+            "--json",
+          ],
+          projectDir,
+        );
+      let invoked = await invokeLocal();
+      for (
+        let attempt = 1;
+        attempt < 20 && /Could not reach local dev server/.test(invoked.stderr);
+        attempt++
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        invoked = await invokeLocal();
+      }
       // The agent logs the model's refusal through dev's output a moment after it answers.
       await new Promise((resolve) => setTimeout(resolve, 3000));
       return `${invoked.stdout}\n${invoked.stderr}\n${output}`;
@@ -228,6 +240,7 @@ describe.skipIf(!BOX_DEPLOYS)(
               "--api-key",
               `file://${keyFile}`,
               ...("apiBase" in c ? ["--api-base", c.apiBase] : []),
+              ...("modelId" in c ? ["--model-id", c.modelId] : []),
               "--skip-git",
               "--json",
             ],
