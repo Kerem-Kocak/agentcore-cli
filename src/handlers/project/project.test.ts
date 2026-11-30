@@ -613,13 +613,50 @@ describe("project create", () => {
     await expect(run(["create", "--name", "test"])).rejects.toThrow(/conflicts with/);
   });
 
-  test("rejects the model flags it no longer takes", async () => {
+  test("rejects the model flags for a template that takes no model provider", async () => {
     cleanups.push((await inTempDirectory()).cleanup);
-    for (const removed of ["--model-provider", "--model-id", "--api-key", "--api-base"]) {
-      await expect(run(["create", "--name", "MyAgent", removed, "x"])).rejects.toThrow(
-        `unknown option '${removed}'`,
+    for (const [flag, value] of [
+      ["--model-provider", "anthropic"],
+      ["--model-id", "x"],
+      ["--api-key", "file://key.txt"],
+      ["--api-base", "https://models.example.com"],
+    ]) {
+      await expect(run(["create", "--name", "MyAgent", flag!, value!])).rejects.toThrow(
+        `--template empty takes no model flags: ${flag}.`,
       );
     }
+  });
+
+  test("gives a template the model provider and model ID the wizard would", async () => {
+    const { path, cleanup } = await inTempDirectory();
+    cleanups.push(cleanup);
+    await writeFile(join(path, "key.txt"), "sk-test-key");
+    await run([
+      "create",
+      "--name",
+      "MyAgent",
+      "--template",
+      "agent-python-strands",
+      "--model-provider",
+      "anthropic",
+      "--model-id",
+      "claude-sonnet-5-5",
+      "--api-key",
+      `file://${join(path, "key.txt")}`,
+      "--skip-install",
+      "--skip-git",
+    ]);
+    const spec = JSON.parse(
+      await readFile(join(path, "MyAgent", "agentcore", "agentcore.json"), "utf8"),
+    );
+    expect(spec.runtimes[0]).toMatchObject({ modelProvider: "Anthropic" });
+    // The model ID goes into the agent's model code, as the wizard writes it.
+    expect(
+      await readFile(join(path, "MyAgent", "app", "agent", "model", "load.py"), "utf8"),
+    ).toContain("claude-sonnet-5-5");
+    // The key is stored as a project credential, never in agentcore.json.
+    expect(spec.credentials).toHaveLength(1);
+    expect(JSON.stringify(spec)).not.toContain("sk-test-key");
   });
 
   test("rejects an unknown --template value", async () => {

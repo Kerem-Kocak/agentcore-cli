@@ -2,11 +2,12 @@ import { createHash } from "node:crypto";
 import z from "zod";
 import { createHandler, flag, PlatformKey, type Middleware } from "../../../router";
 import { assertProjectPathFits } from "./pathLimit";
-import { type AppIO } from "../../../io";
+import { SourceResolver, type AppIO } from "../../../io";
 import { runWithProgress } from "../../../tui/progress";
 import {
   EMPTY_TEMPLATE_NAME,
   PROJECT_TEMPLATE_NAMES,
+  RUNTIME_TEMPLATE_SHORTCUTS,
   RUNTIME_TEMPLATE_SHORTCUT_NAMES,
   formatTemplateParameterHelp,
   isBoxTemplate,
@@ -14,6 +15,7 @@ import {
 } from "../shortcuts";
 import {
   CONTAINMENT_LEVELS,
+  ModelProviderSchema,
   PRIVATE_VPC_NOTE,
   type CreateProjectInput,
   type ModelProvider,
@@ -128,6 +130,24 @@ export const createCreateProjectHandler = (config: CreateProjectHandlerConfig) =
         z.boolean().default(false),
       ),
       flag("skip-git", "skip initializing a git repository", z.boolean().default(false)),
+      // The model choices of the create wizard, as flags: a template that takes a model provider
+      // gets the provider, model ID, API key and base URL the wizard would give it.
+      flag(
+        "model-provider",
+        "the model provider of a template that takes one: Bedrock (default), Anthropic, OpenAI, OpenAICompatible, Gemini or LiteLLM",
+        ModelProviderSchema.optional(),
+      ),
+      flag(
+        "model-id",
+        "the model ID, in place of the provider's default",
+        z.string().min(1).optional(),
+      ),
+      flag(
+        "api-key",
+        "the model provider's API key (file://path or - for stdin; inline values are rejected)",
+        z.string().min(1).optional(),
+      ),
+      flag("api-base", "the base URL of an OpenAICompatible model", z.string().min(1).optional()),
     ],
     handle: async (ctx, flags) => {
       const name = flags["name"];
@@ -147,6 +167,25 @@ export const createCreateProjectHandler = (config: CreateProjectHandlerConfig) =
         region,
       };
 
+      const modelFlags = (["model-provider", "model-id", "api-key", "api-base"] as const).filter(
+        (key) => flags[key] !== undefined,
+      );
+      if (
+        modelFlags.length > 0 &&
+        (template === EMPTY_TEMPLATE_NAME ||
+          !RUNTIME_TEMPLATE_SHORTCUTS[template].supportsModelProviderOverride)
+      ) {
+        throw new InputValidationError(
+          `--template ${template} takes no model flags: ${modelFlags.map((key) => `--${key}`).join(", ")}.`,
+        );
+      }
+      const apiKey =
+        flags["api-key"] === undefined
+          ? undefined
+          : await new SourceResolver({ stdin: config.io.stdin }).resolveSecret(
+              "api-key",
+              flags["api-key"],
+            );
       const createInput: CreateProjectInput =
         template === EMPTY_TEMPLATE_NAME
           ? base
@@ -154,6 +193,12 @@ export const createCreateProjectHandler = (config: CreateProjectHandlerConfig) =
               ...base,
               scaffoldRuntimeInput: resolveRuntimeTemplateShortcut(template, {
                 runtimeName: DEFAULT_CREATE_RUNTIME_NAME,
+                ...(flags["model-provider"] !== undefined && {
+                  modelProvider: flags["model-provider"],
+                }),
+                ...(flags["model-id"] !== undefined && { modelId: flags["model-id"] }),
+                ...(apiKey !== undefined && { apiKey }),
+                ...(flags["api-base"] !== undefined && { apiBase: flags["api-base"] }),
               }),
             };
 
