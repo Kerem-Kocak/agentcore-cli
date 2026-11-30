@@ -6,6 +6,4 @@ export const TAGS = {
   CANARY: "canary",
   HARNESS: "harness",
   RUNTIME: "runtime",
-  // The flag forms of the choices the interactive create wizard (TUI) offers.
-  TUI: "tui",
 } as const;
